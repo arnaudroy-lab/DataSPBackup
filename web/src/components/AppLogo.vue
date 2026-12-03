@@ -1,3 +1,10 @@
 <template>
-  <img class="app-logo" src="/logo.png" alt="" width="32" height="32" />
+  <!-- Logo horizontal complet (icône + wordmark) ; le ratio est géré en CSS. -->
+  <img
+    class="app-logo"
+    src="/logo.jpg"
+    alt="DataSPBackup"
+    width="1024"
+    height="343"
+  />
 </template>

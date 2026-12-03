@@ -32,7 +32,7 @@ async function submit() {
     <form class="card login-box" @submit.prevent="submit">
       <div class="brand-lockup">
         <AppLogo />
-        <div class="brand">Data<span>SP</span>Backup<small class="ver">v{{ version }}</small></div>
+        <small class="ver">v{{ version }}</small>
       </div>
       <!-- <p class="muted">Sauvegarde PostgreSQL + vérification Supabase</p> -->
       <label>Email</label>

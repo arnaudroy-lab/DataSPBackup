@@ -54,10 +54,16 @@ h3 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--muted); te
   border-bottom: 1px solid var(--border);
 }
 .brand-lockup { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.app-logo { width: 30px; height: 30px; flex: 0 0 auto; display: block; }
-.topbar .brand, .login-box .brand { font-weight: 700; font-size: 15px; display: flex; align-items: baseline; }
-.topbar .brand span, .login-box .brand span { color: var(--primary); }
-.topbar .brand .ver, .login-box .brand .ver { color: var(--muted); font-weight: 500; font-size: 12px; margin-left: 8px;}
+/* Logo horizontal : hauteur fixe, largeur proportionnelle (évite le squish 32×32). */
+.app-logo {
+  height: 40px;
+  width: auto;
+  max-width: min(220px, 46vw);
+  flex: 0 0 auto;
+  display: block;
+  object-fit: contain;
+}
+.brand-lockup .ver { color: var(--muted); font-weight: 500; font-size: 12px; flex: 0 0 auto; }
 .topbar .spacer { flex: 1; }
 .topbar .top-link { color: var(--muted); font-size: 13px; }
 .topbar .user { color: var(--muted); font-size: 13px; }
@@ -252,8 +258,9 @@ code { background: var(--panel-2); padding: 2px 6px; border-radius: 5px; font-si
 
 /* ---------- Login ---------- */
 .center-screen { display: flex; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; padding: 24px 16px; }
-.login-box { width: min(360px, 100%); }
-.login-box .brand-lockup { margin-bottom: 4px; }
+.login-box { width: min(400px, 100%); }
+.login-box .brand-lockup { margin-bottom: 8px; }
+.login-box .app-logo { height: 56px; max-width: 100%; }
 .err { color: var(--danger); font-size: 13px; margin-top: 8px; }
 .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
 .page { padding: 24px 28px; }
@@ -374,9 +381,9 @@ code { background: var(--panel-2); padding: 2px 6px; border-radius: 5px; font-si
 /* ---------- Mobile ---------- */
 @media (max-width: 960px) {
   .topbar { gap: 8px; padding-right: 12px; padding-left: 12px; }
-  .topbar .user, .topbar .brand .ver { display: none; }
+  .topbar .user, .topbar .brand-lockup .ver { display: none; }
   .brand-lockup { flex: 0 1 auto; min-width: 0; }
-  .topbar .brand { white-space: nowrap; }
+  .topbar .app-logo { height: 34px; max-width: min(180px, 48vw); }
   .topbar .btn { flex: 0 0 auto; padding: 7px 10px; }
 
   .body { flex-direction: column; }
@@ -445,6 +452,6 @@ code { background: var(--panel-2); padding: 2px 6px; border-radius: 5px; font-si
 }
 
 @media (max-width: 420px) {
-  .topbar .brand { font-size: 14px; }
+  .topbar .app-logo { height: 30px; max-width: min(150px, 52vw); }
   .topbar .btn { padding: 6px 8px; font-size: 12.5px; }
 }
