@@ -49,11 +49,16 @@ async function psql(
   session: LocalDb,
 ) {
   const host = session.hostArgs.join(" ");
-  return execInContainer(container, [
-    "bash",
-    "-lc",
-    `PGPASSWORD=${session.password} psql ${host} -U ${session.user} -d ${db} -w -v ON_ERROR_STOP=0 -At <<'DATASP_EOSQL'\n${script}\nDATASP_EOSQL`,
-  ]);
+  // Mot de passe via Env d'exec (pas dans cmdline /proc).
+  return execInContainer(
+    container,
+    [
+      "bash",
+      "-lc",
+      `psql ${host} -U ${session.user} -d ${db} -w -v ON_ERROR_STOP=0 -At <<'DATASP_EOSQL'\n${script}\nDATASP_EOSQL`,
+    ],
+    { PGPASSWORD: session.password },
+  );
 }
 
 /**
@@ -67,11 +72,15 @@ async function openLocalDb(
 ): Promise<LocalDb> {
   const probe = async (hostArgs: string[]): Promise<boolean> => {
     const host = hostArgs.join(" ");
-    const res = await execInContainer(container, [
-      "bash",
-      "-lc",
-      `PGPASSWORD=${password} psql ${host} -U supabase_admin -d postgres -w -Atc "SELECT 1"`,
-    ]);
+    const res = await execInContainer(
+      container,
+      [
+        "bash",
+        "-lc",
+        `psql ${host} -U supabase_admin -d postgres -w -Atc "SELECT 1"`,
+      ],
+      { PGPASSWORD: password },
+    );
     return res.exitCode === 0 && res.stdout.trim() === "1";
   };
   if (await probe([])) return { user: "supabase_admin", password, hostArgs: [] };
@@ -218,20 +227,22 @@ export async function runVerification(verificationId: number): Promise<void> {
       );
       mark("correspondances d'utilisateurs ignorées");
     }
-    const restore = await execInContainer(container, [
-      "env",
-      `PGPASSWORD=${session.password}`,
-      "pg_restore",
-      ...session.hostArgs,
-      "-U",
-      session.user,
-      "-d",
-      TARGET_DB,
-      "--no-password",
-      "--verbose",
-      ...(listRel ? ["-L", paths(listRel).container] : []),
-      archiveContainerPath,
-    ]);
+    const restore = await execInContainer(
+      container,
+      [
+        "pg_restore",
+        ...session.hostArgs,
+        "-U",
+        session.user,
+        "-d",
+        TARGET_DB,
+        "--no-password",
+        "--verbose",
+        ...(listRel ? ["-L", paths(listRel).container] : []),
+        archiveContainerPath,
+      ],
+      { PGPASSWORD: session.password },
+    );
     mark(`restauration terminée (code ${restore.exitCode})`);
 
     const parsed = parseRestoreErrors(restore.stderr);
@@ -344,15 +355,22 @@ async function compareWithSource(
   const sourceRows: Record<string, number> = {};
   try {
     const pw = decryptString(source.password_enc);
+    // PG* en environnement : host/user/db ne passent pas par le shell.
     const res = await runEphemeral({
       image,
       entrypoint: "",
       platform,
-      env: { PGPASSWORD: pw },
+      env: {
+        PGPASSWORD: pw,
+        PGHOST: source.host,
+        PGPORT: String(source.port),
+        PGUSER: source.username,
+        PGDATABASE: source.db_name,
+      },
       cmd: [
         "bash",
         "-lc",
-        `psql -h ${source.host} -p ${source.port} -U ${source.username} -d ${source.db_name} -At <<'EOSQL'
+        `psql -At <<'EOSQL'
 SELECT 'SELECT '''||schemaname||'.'||tablename||''' AS t, count(*) AS c FROM '||quote_ident(schemaname)||'.'||quote_ident(tablename) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema') ORDER BY 1 \\gexec
 EOSQL`,
       ],

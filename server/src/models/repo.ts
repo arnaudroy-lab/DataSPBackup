@@ -38,6 +38,12 @@ export const users = {
       .prepare("SELECT * FROM users WHERE id = ?")
       .get(info.lastInsertRowid) as User;
   },
+  /** Recalcule le hash (migration scrypt N plus fort après login). */
+  setPasswordHash(id: number, passwordHash: string): void {
+    getDb()
+      .prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+      .run(passwordHash, id);
+  },
 };
 
 // --- Databases -------------------------------------------------------------
@@ -346,12 +352,29 @@ export const backups = {
     return this.get(Number(info.lastInsertRowid))!;
   },
   update(id: number, patch: Partial<Backup>): void {
-    const keys = Object.keys(patch);
+    const allowed = [
+      "policy_id",
+      "storage_id",
+      "status",
+      "started_at",
+      "finished_at",
+      "size_bytes",
+      "file_path",
+      "encrypted",
+      "pg_major",
+      "server_version",
+      "schemas_json",
+      "checksum",
+      "error",
+    ] as const;
+    const keys = allowed.filter((k) => patch[k] !== undefined);
     if (!keys.length) return;
     const set = keys.map((k) => `${k} = @${k}`).join(", ");
+    const values: Record<string, unknown> = { id };
+    for (const k of keys) values[k] = patch[k];
     getDb()
       .prepare(`UPDATE backups SET ${set} WHERE id = @id`)
-      .run({ ...patch, id });
+      .run(values);
   },
   markStatus(id: number, status: BackupStatus): void {
     this.update(id, { status });
@@ -404,12 +427,27 @@ export const verifications = {
     return this.get(Number(info.lastInsertRowid))!;
   },
   update(id: number, patch: Partial<Verification>): void {
-    const keys = Object.keys(patch);
+    const allowed = [
+      "status",
+      "started_at",
+      "finished_at",
+      "exit_code",
+      "restored_size_bytes",
+      "schema_count",
+      "table_count",
+      "row_counts_json",
+      "errors_json",
+      "root_error",
+      "report_json",
+    ] as const;
+    const keys = allowed.filter((k) => patch[k] !== undefined);
     if (!keys.length) return;
     const set = keys.map((k) => `${k} = @${k}`).join(", ");
+    const values: Record<string, unknown> = { id };
+    for (const k of keys) values[k] = patch[k];
     getDb()
       .prepare(`UPDATE verifications SET ${set} WHERE id = @id`)
-      .run({ ...patch, id });
+      .run(values);
   },
   markStatus(id: number, status: VerificationStatus): void {
     this.update(id, { status });
@@ -442,10 +480,21 @@ export const restores = {
     return this.get(Number(info.lastInsertRowid))!;
   },
   update(id: number, patch: Partial<Restore>): void {
-    const keys = Object.keys(patch);
+    const allowed = [
+      "status",
+      "exit_code",
+      "root_error",
+      "errors_json",
+      "report_json",
+      "started_at",
+      "finished_at",
+    ] as const;
+    const keys = allowed.filter((k) => patch[k] !== undefined);
     if (!keys.length) return;
     const set = keys.map((k) => `${k} = @${k}`).join(", ");
-    getDb().prepare(`UPDATE restores SET ${set} WHERE id = @id`).run({ ...patch, id });
+    const values: Record<string, unknown> = { id };
+    for (const k of keys) values[k] = patch[k];
+    getDb().prepare(`UPDATE restores SET ${set} WHERE id = @id`).run(values);
   },
 };
 

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { groups } from "../models/repo.js";
-import { requireAuth } from "../lib/auth.js";
+import { requireAuth, requireRole, ROLE_ADMIN } from "../lib/auth.js";
 
 const nameSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -16,7 +16,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/api/groups", async () => groups.list());
 
-  app.put("/api/groups/order", async (req, reply) => {
+  app.put("/api/groups/order", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const parsed = orderSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Ordre de groupes invalide" });
@@ -27,7 +27,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     return groups.list();
   });
 
-  app.post("/api/groups", async (req, reply) => {
+  app.post("/api/groups", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const parsed = nameSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Nom de groupe invalide" });
@@ -38,7 +38,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(201).send(groups.create(parsed.data.name));
   });
 
-  app.patch("/api/groups/:id", async (req, reply) => {
+  app.patch("/api/groups/:id", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     if (!groups.get(id)) return reply.code(404).send({ error: "Introuvable" });
     const parsed = nameSchema.safeParse(req.body);
@@ -52,7 +52,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     return groups.get(id);
   });
 
-  app.delete("/api/groups/:id", async (req, reply) => {
+  app.delete("/api/groups/:id", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     if (!groups.get(id)) return reply.code(404).send({ error: "Introuvable" });
     groups.remove(id);

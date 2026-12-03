@@ -5,7 +5,8 @@ import { decryptString, encryptString } from "../services/crypto/crypto.js";
 import { detectPgMajor } from "../services/backup/backup.js";
 import { detectMysqlVersion } from "../services/mysql/run.js";
 import { runAvailabilityCheck } from "../services/availability/run.js";
-import { requireAuth } from "../lib/auth.js";
+import { requireAuth, requireRole, ROLE_ADMIN, ROLE_OPERATOR } from "../lib/auth.js";
+import { safeError } from "../lib/safeError.js";
 
 /** Motif pg_dump : schéma, table ou joker (public, auth.users, audit.*). */
 const dumpPattern = z
@@ -16,13 +17,21 @@ const dumpPattern = z
   .regex(/^[A-Za-z0-9_$.*]+$/);
 const dumpList = z.array(dumpPattern).max(200);
 
+// Hôte / utilisateur restreints : défense en profondeur même hors shell.
+const hostSchema = z.string().trim().min(1).max(253)
+  .regex(/^[A-Za-z0-9:._-]+$/, "Hôte invalide");
+const userSchema = z.string().trim().min(1).max(128)
+  .regex(/^[A-Za-z0-9._$@-]+$/, "Utilisateur invalide");
+const dbNameSchema = z.string().trim().min(1).max(128)
+  .regex(/^[A-Za-z0-9_$-]+$/, "Nom de base invalide");
+
 const createSchema = z.object({
   name: z.string().min(1),
   engine: z.enum(["postgres", "mysql"]).default("postgres"),
-  host: z.string().min(1),
+  host: hostSchema,
   port: z.number().int().positive().default(5432),
-  db_name: z.string().min(1),
-  username: z.string().min(1),
+  db_name: dbNameSchema,
+  username: userSchema,
   password: z.string().min(1),
   ssl_mode: z.string().default("prefer"),
   included_schemas: dumpList.default([]),
@@ -36,10 +45,10 @@ const createSchema = z.object({
 // Édition : tout optionnel ; mot de passe vide/absent = inchangé.
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
-  host: z.string().min(1).optional(),
+  host: hostSchema.optional(),
   port: z.number().int().positive().optional(),
-  db_name: z.string().min(1).optional(),
-  username: z.string().min(1).optional(),
+  db_name: dbNameSchema.optional(),
+  username: userSchema.optional(),
   password: z.string().optional(),
   ssl_mode: z.string().optional(),
   included_schemas: dumpList.optional(),
@@ -117,7 +126,7 @@ export async function databaseRoutes(app: FastifyInstance): Promise<void> {
     return publicView(d);
   });
 
-  app.post("/api/databases", async (req, reply) => {
+  app.post("/api/databases", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: formError(parsed.error) });
@@ -144,7 +153,7 @@ export async function databaseRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(201).send(publicView(created));
   });
 
-  app.patch("/api/databases/:id", async (req, reply) => {
+  app.patch("/api/databases/:id", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     if (!databases.get(id)) return reply.code(404).send({ error: "Introuvable" });
     const parsed = updateSchema.safeParse(req.body);
@@ -214,7 +223,7 @@ export async function databaseRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  app.post("/api/databases/:id/availability/check", async (req, reply) => {
+  app.post("/api/databases/:id/availability/check", { preHandler: requireRole(...ROLE_OPERATOR) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     if (!databases.get(id)) return reply.code(404).send({ error: "Introuvable" });
     const check = await runAvailabilityCheck(id);
@@ -229,7 +238,7 @@ export async function databaseRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Teste la connexion et détecte la version (PostgreSQL ou MySQL).
-  app.post("/api/databases/:id/test", async (req, reply) => {
+  app.post("/api/databases/:id/test", { preHandler: requireRole(...ROLE_OPERATOR) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const d = databases.get(id);
     if (!d) return reply.code(404).send({ error: "Introuvable" });
@@ -243,11 +252,11 @@ export async function databaseRoutes(app: FastifyInstance): Promise<void> {
       databases.setPgMajor(id, major);
       return { ok: true, engine: "postgres", pg_major: major };
     } catch (err) {
-      return reply.code(502).send({ ok: false, error: String(err) });
+      return reply.code(502).send({ ok: false, error: safeError(err) });
     }
   });
 
-  app.delete("/api/databases/:id", async (req) => {
+  app.delete("/api/databases/:id", { preHandler: requireRole(...ROLE_ADMIN) }, async (req) => {
     const id = Number((req.params as { id: string }).id);
     databases.remove(id);
     return { ok: true };

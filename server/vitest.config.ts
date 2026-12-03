@@ -7,7 +7,7 @@ export default defineConfig({
     env: {
       MASTER_KEY:
         "0000000000000000000000000000000000000000000000000000000000000000",
-      JWT_SECRET: "test-jwt-secret",
+      JWT_SECRET: "test-jwt-secret-at-least-32-chars!!",
       DATA_DIR: "/tmp/dataspbackup-test",
     },
   },

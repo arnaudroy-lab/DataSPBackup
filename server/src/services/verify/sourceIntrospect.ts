@@ -23,11 +23,11 @@ export async function introspectSource(
   platform?: string,
 ): Promise<SourceIntrospection> {
   const pw = decryptString(source.password_enc);
-  const base = `psql -h ${source.host} -p ${source.port} -U ${source.username} -d ${source.db_name} -At`;
+  // Identifiants via env (PG*) : évite l'injection shell si host/user contiennent des métacaractères.
   const script =
-    `${base} -c "SELECT 'R|'||rolname FROM pg_roles ` +
+    `psql -At -c "SELECT 'R|'||rolname FROM pg_roles ` +
     `WHERE rolname NOT LIKE 'pg^_%' ESCAPE '^' AND rolname <> 'postgres'";\n` +
-    `${base} -c "SELECT 'E|'||e.extname||'|'||n.nspname ` +
+    `psql -At -c "SELECT 'E|'||e.extname||'|'||n.nspname ` +
     `FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace ` +
     `WHERE e.extname <> 'plpgsql'"`;
 
@@ -35,7 +35,13 @@ export async function introspectSource(
     image,
     entrypoint: "",
     platform,
-    env: { PGPASSWORD: pw },
+    env: {
+      PGPASSWORD: pw,
+      PGHOST: source.host,
+      PGPORT: String(source.port),
+      PGUSER: source.username,
+      PGDATABASE: source.db_name,
+    },
     cmd: ["bash", "-lc", script],
   });
 
@@ -51,8 +57,8 @@ export async function introspectSource(
 
   if (!roles.length && !extensions.length) {
     logger.warn(
-      { stderr: res.stderr.slice(-300) },
-      "Introspection de la source vide (source injoignable ?)",
+      { exitCode: res.exitCode, stderr: res.stderr.slice(0, 300) },
+      "Introspection source vide",
     );
   }
   return { roles, extensions };

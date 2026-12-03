@@ -4,7 +4,7 @@ import { z } from "zod";
 import { databases, policies, storages } from "../models/repo.js";
 import { reloadSchedules } from "../services/scheduler/scheduler.js";
 import { requestBackup } from "../services/scheduler/jobs.js";
-import { requireAuth } from "../lib/auth.js";
+import { requireAuth, requireRole, ROLE_ADMIN, ROLE_OPERATOR } from "../lib/auth.js";
 
 const base = {
   storage_id: z.number().int().positive(),
@@ -29,7 +29,7 @@ export async function policyRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/api/policies", async () => policies.list());
 
-  app.post("/api/policies", async (req, reply) => {
+  app.post("/api/policies", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: parsed.error.flatten() });
@@ -61,7 +61,7 @@ export async function policyRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(201).send(p);
   });
 
-  app.patch("/api/policies/:id", async (req, reply) => {
+  app.patch("/api/policies/:id", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     if (!policies.get(id)) return reply.code(404).send({ error: "Introuvable" });
     const parsed = updateSchema.safeParse(req.body);
@@ -88,7 +88,7 @@ export async function policyRoutes(app: FastifyInstance): Promise<void> {
     return policies.get(id);
   });
 
-  app.delete("/api/policies/:id", async (req) => {
+  app.delete("/api/policies/:id", { preHandler: requireRole(...ROLE_ADMIN) }, async (req) => {
     const id = Number((req.params as { id: string }).id);
     policies.remove(id);
     reloadSchedules();
@@ -96,7 +96,7 @@ export async function policyRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Exécute immédiatement une politique (sauvegarde + vérification + rétention).
-  app.post("/api/policies/:id/run", async (req, reply) => {
+  app.post("/api/policies/:id/run", { preHandler: requireRole(...ROLE_OPERATOR) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const p = policies.get(id);
     if (!p) return reply.code(404).send({ error: "Introuvable" });

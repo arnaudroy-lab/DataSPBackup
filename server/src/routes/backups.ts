@@ -7,7 +7,7 @@ import { config } from "../config.js";
 import { backups, databases } from "../models/repo.js";
 import { createDecryptStream } from "../services/crypto/crypto.js";
 import { requestBackup, requestRestore, requestVerification } from "../services/scheduler/jobs.js";
-import { requireAuth } from "../lib/auth.js";
+import { requireAuth, requireRole, ROLE_ADMIN, ROLE_OPERATOR } from "../lib/auth.js";
 
 const noBreak = (s: string) => !/[\r\n\0]/.test(s);
 
@@ -55,7 +55,7 @@ export async function backupRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Déclenche une sauvegarde manuelle (asynchrone).
-  app.post("/api/backups/run", async (req, reply) => {
+  app.post("/api/backups/run", { preHandler: requireRole(...ROLE_OPERATOR) }, async (req, reply) => {
     const parsed = runSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: parsed.error.flatten() });
@@ -73,7 +73,7 @@ export async function backupRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Télécharge l'archive (déchiffrée à la volée si nécessaire).
-  app.get("/api/backups/:id/download", async (req, reply) => {
+  app.get("/api/backups/:id/download", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const b = backups.get(id);
     if (!b || !b.file_path) {
@@ -94,7 +94,7 @@ export async function backupRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Supprime une sauvegarde (fichier + enregistrement ; vérifications en cascade).
-  app.delete("/api/backups/:id", async (req, reply) => {
+  app.delete("/api/backups/:id", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const b = backups.get(id);
     if (!b) return reply.code(404).send({ error: "Introuvable" });
@@ -108,7 +108,7 @@ export async function backupRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Restaure une sauvegarde vers une base de destination (existante ou nouvelle).
-  app.post("/api/backups/:id/restore", async (req, reply) => {
+  app.post("/api/backups/:id/restore", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const b = backups.get(id);
     if (!b || b.status !== "success") {
@@ -135,7 +135,7 @@ export async function backupRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Déclenche une vérification manuelle d'une sauvegarde existante.
-  app.post("/api/backups/:id/verify", async (req, reply) => {
+  app.post("/api/backups/:id/verify", { preHandler: requireRole(...ROLE_OPERATOR) }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const res = requestVerification(id, "manual");
     if (!res) {

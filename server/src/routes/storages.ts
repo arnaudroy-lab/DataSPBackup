@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { storages } from "../models/repo.js";
 import { encryptString } from "../services/crypto/crypto.js";
-import { requireAuth } from "../lib/auth.js";
+import { requireAuth, requireRole, ROLE_ADMIN } from "../lib/auth.js";
 
 const createSchema = z.object({
   name: z.string().min(1),
@@ -17,7 +17,7 @@ export async function storageRoutes(app: FastifyInstance): Promise<void> {
     storages.list().map((s) => ({ id: s.id, name: s.name, type: s.type })),
   );
 
-  app.post("/api/storages", async (req, reply) => {
+  app.post("/api/storages", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: parsed.error.flatten() });

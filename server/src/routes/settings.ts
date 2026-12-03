@@ -10,7 +10,7 @@ import {
 } from "../models/repo.js";
 import { encryptString } from "../services/crypto/crypto.js";
 import { config } from "../config.js";
-import { requireAuth } from "../lib/auth.js";
+import { requireAuth, requireRole, ROLE_ADMIN } from "../lib/auth.js";
 
 const KEY = "verify_image_map";
 
@@ -66,12 +66,49 @@ function buildExport() {
   };
 }
 
+// Schémas d'import bornés : évite d'avaler des champs arbitraires via z.any().
 const importSchema = z.object({
-  groups: z.array(z.any()).optional(),
-  databases: z.array(z.any()).optional(),
-  storages: z.array(z.any()).optional(),
-  policies: z.array(z.any()).optional(),
-  channels: z.array(z.any()).optional(),
+  groups: z.array(z.object({
+    name: z.string().optional(),
+    position: z.number().optional(),
+  }).passthrough()).optional(),
+  databases: z.array(z.object({
+    name: z.string().optional(),
+    host: z.string().optional(),
+    port: z.union([z.number(), z.string()]).optional(),
+    db_name: z.string().optional(),
+    username: z.string().optional(),
+    ssl_mode: z.string().optional(),
+    is_supabase: z.boolean().optional(),
+    engine: z.string().optional(),
+    included_schemas: z.array(z.string()).optional(),
+    group: z.string().nullable().optional(),
+  }).passthrough()).optional(),
+  storages: z.array(z.object({
+    name: z.string().optional(),
+    type: z.string().optional(),
+  }).passthrough()).optional(),
+  policies: z.array(z.object({
+    database_name: z.string().optional(),
+    storage_name: z.string().optional(),
+    schedule_cron: z.string().optional(),
+    retention_count: z.number().nullable().optional(),
+    retention_days: z.number().nullable().optional(),
+    compression: z.string().optional(),
+    encrypt: z.boolean().optional(),
+    verify_after: z.boolean().optional(),
+    notify_success: z.boolean().optional(),
+    notify_failure: z.boolean().optional(),
+    enabled: z.boolean().optional(),
+  }).passthrough()).optional(),
+  channels: z.array(z.object({
+    type: z.enum(["telegram", "email", "webhook"]).optional(),
+    name: z.string().optional(),
+    on_start: z.boolean().optional(),
+    on_success: z.boolean().optional(),
+    on_failure: z.boolean().optional(),
+    enabled: z.boolean().optional(),
+  }).passthrough()).optional(),
   settings: z.object({ verify_image_map: z.record(z.string(), z.string()).optional() }).optional(),
 });
 
@@ -95,7 +132,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  app.put("/api/settings/verify-images", async (req, reply) => {
+  app.put("/api/settings/verify-images", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const parsed = putSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: parsed.error.flatten() });
@@ -113,7 +150,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
 
   // Import de configuration. Crée les entités absentes (par nom). Sans secrets :
   // les bases/canaux importés doivent être complétés (mot de passe, jeton).
-  app.post("/api/settings/import", async (req, reply) => {
+  app.post("/api/settings/import", { preHandler: requireRole(...ROLE_ADMIN) }, async (req, reply) => {
     const parsed = importSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Fichier de configuration invalide" });
     const data = parsed.data;
@@ -167,13 +204,18 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     const dbByName = new Map(databases.list().map((d) => [d.name, d.id]));
     const stByName = new Map(storages.list().map((s) => [s.name, s.id]));
     for (const p of data.policies ?? []) {
-      const did = dbByName.get(p?.database_name);
-      const sid = stByName.get(p?.storage_name);
+      if (!p.database_name || !p.storage_name) continue;
+      const did = dbByName.get(p.database_name);
+      const sid = stByName.get(p.storage_name);
       if (did == null || sid == null) continue;
+      const compression =
+        p.compression === "none" || p.compression === "gzip" || p.compression === "zstd"
+          ? p.compression
+          : "zstd";
       policies.create({
         database_id: did, storage_id: sid, schedule_cron: p.schedule_cron ?? "0 2 * * *",
         retention_count: p.retention_count ?? null, retention_days: p.retention_days ?? null,
-        compression: p.compression ?? "zstd", encrypt: p.encrypt ? 1 : 0,
+        compression, encrypt: p.encrypt ? 1 : 0,
         verify_after: p.verify_after ? 1 : 0, notify_success: p.notify_success ? 1 : 0,
         notify_failure: p.notify_failure ? 1 : 0, enabled: p.enabled ? 1 : 0,
       });

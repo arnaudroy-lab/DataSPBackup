@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { logger } from "../../lib/logger.js";
+import { assertSafeWebhookUrl } from "../../lib/webhookUrl.js";
 import { channels } from "../../models/repo.js";
 import { decryptString } from "../crypto/crypto.js";
 import type {
@@ -61,6 +62,8 @@ async function sendTelegram(cfg: TelegramConfig, p: NotifyPayload): Promise<void
 }
 
 async function sendWebhook(cfg: WebhookConfig, p: NotifyPayload): Promise<void> {
+  // Garde SSRF aussi à l'envoi (canaux créés avant la validation à l'écriture).
+  assertSafeWebhookUrl(cfg.url);
   const res = await fetch(cfg.url, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(cfg.headers ?? {}) },

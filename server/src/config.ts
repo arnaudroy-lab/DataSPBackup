@@ -53,6 +53,19 @@ function required(name: string): string {
   return v;
 }
 
+/** JWT HMAC : au moins 32 caractères (≈ 256 bits d'entropie minimale). */
+function jwtSecret(): string {
+  const v = required("JWT_SECRET");
+  if (process.env.DEV_ALLOW_EPHEMERAL_SECRETS === "1") return v;
+  if (v.length < 32) {
+    throw new Error(
+      "JWT_SECRET doit faire au moins 32 caractères. " +
+        "Générer avec: openssl rand -hex 32",
+    );
+  }
+  return v;
+}
+
 function parseImageMap(raw: string | undefined): Record<string, string> {
   if (!raw) return {};
   try {
@@ -84,7 +97,7 @@ export const config = {
   logLevel: process.env.LOG_LEVEL ?? "info",
 
   masterKey: masterKey(),
-  jwtSecret: required("JWT_SECRET"),
+  jwtSecret: jwtSecret(),
 
   admin: {
     email: process.env.ADMIN_EMAIL ?? "admin@example.com",

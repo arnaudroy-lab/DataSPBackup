@@ -3,9 +3,11 @@ import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
+import helmet from "@fastify/helmet";
 import fastifyStatic from "@fastify/static";
 import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
+import { purgeTmpDir } from "./lib/tmpCleanup.js";
 import { initDb } from "./db/index.js";
 import { storages, users } from "./models/repo.js";
 import { encryptString, hashPassword } from "./services/crypto/crypto.js";
@@ -53,9 +55,25 @@ async function main(): Promise<void> {
   initDb();
   seedAdmin();
   seedDefaultStorage();
+  await purgeTmpDir();
 
   const app = Fastify({ logger: false, bodyLimit: 5 * 1024 * 1024 });
   await app.register(cookie);
+  // Headers défensifs (CSP assouplie pour la SPA Vue servie en statique).
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", "data:"],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+  });
 
   await app.register(authRoutes);
   await app.register(databaseRoutes);

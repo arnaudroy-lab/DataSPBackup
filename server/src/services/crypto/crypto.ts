@@ -132,20 +132,50 @@ export function createDecryptStream(): Transform {
 }
 
 // --- Hachage de mot de passe (scrypt, sans dépendance native) --------------
+// N=65536 (OWASP) ; maxmem relevé car la mémoire scrypt ≈ 128·N·r octets.
+
+const SCRYPT_N = 65536;
+const SCRYPT_OPTS = { N: SCRYPT_N, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
 
 export function hashPassword(password: string): string {
   const salt = randomBytes(16);
-  const derived = scryptSync(password, salt, 64);
-  return `scrypt$${salt.toString("hex")}$${derived.toString("hex")}`;
+  const derived = scryptSync(password, salt, 64, SCRYPT_OPTS);
+  // Format avec N pour migration progressive depuis l'ancien scrypt$salt$hash.
+  return `scrypt$${SCRYPT_N}$${salt.toString("hex")}$${derived.toString("hex")}`;
 }
 
 export function verifyPassword(password: string, stored: string): boolean {
   const parts = stored.split("$");
-  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
-  const salt = Buffer.from(parts[1]!, "hex");
-  const expected = Buffer.from(parts[2]!, "hex");
-  const derived = scryptSync(password, salt, expected.length);
+  if (parts[0] !== "scrypt") return false;
+  let salt: Buffer;
+  let expected: Buffer;
+  let opts: typeof SCRYPT_OPTS | undefined;
+  if (parts.length === 4) {
+    const n = Number(parts[1]);
+    if (!Number.isFinite(n) || n < 16384) return false;
+    salt = Buffer.from(parts[2]!, "hex");
+    expected = Buffer.from(parts[3]!, "hex");
+    opts = { N: n, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
+  } else if (parts.length === 3) {
+    // Ancien format (N Node par défaut = 16384) : toujours accepté.
+    salt = Buffer.from(parts[1]!, "hex");
+    expected = Buffer.from(parts[2]!, "hex");
+  } else {
+    return false;
+  }
+  const derived = opts
+    ? scryptSync(password, salt, expected.length, opts)
+    : scryptSync(password, salt, expected.length);
   return (
     derived.length === expected.length && timingSafeEqual(derived, expected)
   );
+}
+
+/** True si le hash stocké doit être recalculé (paramètres scrypt trop faibles). */
+export function needsPasswordRehash(stored: string): boolean {
+  const parts = stored.split("$");
+  if (parts[0] !== "scrypt") return true;
+  if (parts.length === 3) return true;
+  if (parts.length === 4) return Number(parts[1]) < SCRYPT_N;
+  return true;
 }

@@ -18,6 +18,7 @@ import { parseRestoreErrors } from "../verify/errors.js";
 import { introspectSource } from "../verify/sourceIntrospect.js";
 import { inspectArchive, tocExcludingUserMappings } from "../verify/archive.js";
 import { buildPrepPlan } from "../verify/supabasePrep.js";
+import { isSourceDatabase } from "../mysql/run.js";
 import { appRestorePlan, captureTriggersSql, dropAppObjectsSql } from "./supabaseWipe.js";
 
 export interface RestoreOptions {
@@ -137,6 +138,11 @@ export async function runRestore(restoreId: number, opts: RestoreOptions): Promi
       }
       conn = connOf(sd);
       targetDb = opts.newDbName;
+    }
+
+    // Même garde que MySQL : jamais d'écriture (clean/wipe) sur la source.
+    if (isSourceDatabase(source, conn.host, conn.port, targetDb)) {
+      throw new Error("Refus : la restauration ne peut pas viser la base source.");
     }
 
     // Archive accessible en clair dans le volume
